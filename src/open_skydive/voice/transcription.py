@@ -1,19 +1,48 @@
+import logging
 import re
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import Any
 
-import mlx.core as mx
 import numpy as np
-from parakeet_mlx import from_pretrained
-from parakeet_mlx.alignment import AlignedToken
-from parakeet_mlx.audio import get_logmel
 from PySide6.QtCore import QObject, Signal
 
 from open_skydive.voice.microphone import SAMPLE_RATE
+
+if sys.platform == "darwin":
+    import mlx.core as mx
+    from parakeet_mlx import from_pretrained
+    from parakeet_mlx.alignment import AlignedToken
+    from parakeet_mlx.audio import get_logmel
+
+    ctypes: Any = None
+    ctranslate2: Any = None
+    WhisperModel: Any = None
+else:
+    import ctypes
+
+    import ctranslate2
+    from faster_whisper import WhisperModel
+
+    AlignedToken = Any
+    mx: Any = None
+    from_pretrained: Any = None
+    get_logmel: Any = None
+
+logger = logging.getLogger(__name__)
+
+AUTO_DEVICE = "auto"
+CPU_DEVICE = "cpu"
+CUDA_DEVICE = "cuda"
+CUDA_COMPUTE_TYPE = "float16"
+CPU_COMPUTE_TYPE = "int8"
+CUBLAS_SONAME = "libcublas.so.12"
+WHISPER_BEAM_SIZE = 1
 
 INT16_FULL_SCALE = 32768.0
 WORD_START = " "
@@ -69,6 +98,9 @@ class Job:
     final: bool
 
 
+Decoder = Callable[[np.ndarray], list[Word]]
+
+
 class ParakeetDecoder:
     def __init__(self, model_id: str) -> None:
         self._model = from_pretrained(model_id)
@@ -80,6 +112,84 @@ class ParakeetDecoder:
         except Exception as error:
             raise TranscriptionError(f"Parakeet inference failed: {error}") from error
         return words_of([token for sentence in result.sentences for token in sentence.tokens])
+
+
+def has_cuda_runtime() -> bool:
+    if ctranslate2 is None or ctypes is None:
+        return False
+    try:
+        if ctranslate2.get_cuda_device_count() <= 0:
+            return False
+        ctypes.CDLL(CUBLAS_SONAME)
+    except (OSError, RuntimeError):
+        return False
+    return True
+
+
+def load_whisper_model(model_id: str, device: str) -> Any:
+    if device == AUTO_DEVICE:
+        if has_cuda_runtime():
+            try:
+                model = WhisperModel(model_id, device=CUDA_DEVICE, compute_type=CUDA_COMPUTE_TYPE)
+                logger.info(
+                    "faster-whisper loaded %s on %s (%s)",
+                    model_id,
+                    CUDA_DEVICE,
+                    CUDA_COMPUTE_TYPE,
+                )
+                return model
+            except (OSError, RuntimeError) as error:
+                logger.info("faster-whisper CUDA init failed (%s), using CPU", error)
+        model = WhisperModel(model_id, device=CPU_DEVICE, compute_type=CPU_COMPUTE_TYPE)
+        logger.info("faster-whisper loaded %s on %s (%s)", model_id, CPU_DEVICE, CPU_COMPUTE_TYPE)
+        return model
+    compute = CUDA_COMPUTE_TYPE if device.startswith(CUDA_DEVICE) else CPU_COMPUTE_TYPE
+    model = WhisperModel(model_id, device=device, compute_type=compute)
+    logger.info("faster-whisper loaded %s on %s (%s)", model_id, device, compute)
+    return model
+
+
+class FasterWhisperDecoder:
+    def __init__(
+        self,
+        model_id: str,
+        *,
+        device: str = AUTO_DEVICE,
+        language: str | None = None,
+    ) -> None:
+        self._language = language
+        self._model = load_whisper_model(model_id, device)
+
+    def __call__(self, samples: np.ndarray) -> list[Word]:
+        try:
+            segments, _ = self._model.transcribe(
+                samples,
+                language=self._language,
+                word_timestamps=True,
+                vad_filter=False,
+                beam_size=WHISPER_BEAM_SIZE,
+                condition_on_previous_text=False,
+            )
+            words: list[Word] = []
+            for segment in segments:
+                for token in segment.words or ():
+                    text = token.word.strip()
+                    if text:
+                        words.append(Word(text, float(token.start), float(token.end)))
+            return words
+        except Exception as error:
+            raise TranscriptionError(f"Whisper inference failed: {error}") from error
+
+
+def make_decoder(
+    model_id: str,
+    *,
+    device: str = AUTO_DEVICE,
+    language: str | None = None,
+) -> Decoder:
+    if sys.platform == "darwin":
+        return ParakeetDecoder(model_id)
+    return FasterWhisperDecoder(model_id, device=device, language=language)
 
 
 def words_of(tokens: list[AlignedToken]) -> list[Word]:
@@ -171,10 +281,18 @@ class Transcriber(QObject):
     updated = Signal(object)
     failed = Signal(object)
 
-    def __init__(self, model_id: str) -> None:
+    def __init__(
+        self,
+        model_id: str,
+        *,
+        device: str = AUTO_DEVICE,
+        language: str | None = None,
+    ) -> None:
         super().__init__()
         self._model_id = model_id
-        self._loaded: Future[ParakeetDecoder] = Future()
+        self._device = device
+        self._language = language
+        self._loaded: Future[Decoder] = Future()
         self._condition = threading.Condition()
         self._finals: deque[tuple[int, bytes]] = deque()
         self._snapshots: dict[int, bytes] = {}
@@ -218,7 +336,11 @@ class Transcriber(QObject):
 
     def _work(self) -> None:
         try:
-            decode = ParakeetDecoder(self._model_id)
+            decode = make_decoder(
+                self._model_id,
+                device=self._device,
+                language=self._language,
+            )
         except Exception as error:  # noqa: BLE001
             self._loaded.set_exception(error)
             return
@@ -242,7 +364,7 @@ class Transcriber(QObject):
                 self._generation, utterance_id, self._snapshots.pop(utterance_id), final=False
             )
 
-    def _run(self, job: Job, decode: ParakeetDecoder) -> None:
+    def _run(self, job: Job, decode: Decoder) -> None:
         try:
             update = self._advance(job, decode)
         except TranscriptionError as error:
@@ -253,7 +375,7 @@ class Transcriber(QObject):
         if self._is_current(job):
             self.updated.emit(update)
 
-    def _advance(self, job: Job, decode: ParakeetDecoder) -> SpeechUpdate:
+    def _advance(self, job: Job, decode: Decoder) -> SpeechUpdate:
         utterance = self._utterances.setdefault(
             job.utterance_id, Utterance(job.utterance_id, decode)
         )

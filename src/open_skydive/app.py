@@ -782,7 +782,11 @@ def main() -> None:
         panel,
         mac,
         Microphone(settings.timings),
-        Transcriber(settings.speech_model),
+        Transcriber(
+            settings.speech_model,
+            device=settings.speech_device,
+            language=settings.speech_language,
+        ),
         make_task,
         Caption(),
         tray,

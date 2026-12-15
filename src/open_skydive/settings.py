@@ -1,3 +1,4 @@
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from pydantic_settings.exceptions import SettingsError as EnvironmentReadError
 
 from open_skydive.agent.model import RESERVED_MODEL_PARAMS
 
+DEFAULT_SPEECH_MODEL = "mlx-community/parakeet-tdt-0.6b-v2" if sys.platform == "darwin" else "small"
 OPENAI_SCHEMES = ("http", "https")
 RISING_PAUSES = ("pause_snapshot_ms", "end_pause_ms")
 
@@ -57,7 +59,9 @@ class Settings(BaseSettings):
     dexter_idle_timeout_s: float = Field(0.5, gt=0, le=MAX_POINTER_TIMEOUT_S)
     dexter_pointer_timeout_s: float = Field(2.0, gt=0, le=MAX_POINTER_TIMEOUT_S)
     dexter_api_key: SecretStr | None = None
-    speech_model: str = "mlx-community/parakeet-tdt-0.6b-v2"
+    speech_model: str = DEFAULT_SPEECH_MODEL
+    speech_language: str | None = None
+    speech_device: str = "auto"
     listen_shortcut: str = "alt_r"
     snapshot_interval_ms: PositiveInt = 300
     pause_snapshot_ms: PositiveInt = 90

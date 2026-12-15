@@ -2,6 +2,7 @@ import queue
 import threading
 from collections import deque
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import ClassVar
 
 import numpy as np
@@ -462,6 +463,13 @@ def fake_model(monkeypatch):
     FakeModel.instances = []
     monkeypatch.setattr(transcription, "from_pretrained", FakeModel)
     monkeypatch.setattr(transcription, "get_logmel", lambda audio, config: np.array(audio))
+    if transcription.mx is None:
+        monkeypatch.setattr(transcription, "mx", SimpleNamespace(array=lambda x: x))
+    monkeypatch.setattr(
+        transcription,
+        "make_decoder",
+        lambda model_id, **kwargs: transcription.ParakeetDecoder(model_id),
+    )
     return FakeModel
 
 
@@ -775,3 +783,46 @@ def test_transcription_writes_no_files(transcriber, tmp_path, monkeypatch):
     events.next()
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_faster_whisper_decoder_extracts_timed_words(monkeypatch):
+    calls = []
+
+    class FakeWhisper:
+        def __init__(self, model_id, *, device, compute_type):
+            calls.append((model_id, device, compute_type))
+
+        def transcribe(self, samples, **kwargs):
+            segment = SimpleNamespace(
+                words=[
+                    SimpleNamespace(word=" привет", start=0.1, end=0.5),
+                    SimpleNamespace(word="   ", start=0.5, end=0.6),
+                    SimpleNamespace(word=" мир", start=0.6, end=1.0),
+                ]
+            )
+            return [segment], None
+
+    monkeypatch.setattr(transcription, "WhisperModel", FakeWhisper)
+    monkeypatch.setattr(transcription, "has_cuda_runtime", lambda: False)
+
+    decoder = transcription.FasterWhisperDecoder("small", device="auto", language="ru")
+    words = decoder(np.zeros(1600, dtype=np.float32))
+
+    assert calls == [("small", "cpu", "int8")]
+    assert words == [Word("привет", 0.1, 0.5), Word("мир", 0.6, 1.0)]
+
+
+def test_faster_whisper_decoder_wraps_inference_failures(monkeypatch):
+    class BrokenWhisper:
+        def __init__(self, model_id, *, device, compute_type):
+            pass
+
+        def transcribe(self, samples, **kwargs):
+            raise RuntimeError("boom")
+
+    monkeypatch.setattr(transcription, "WhisperModel", BrokenWhisper)
+    monkeypatch.setattr(transcription, "has_cuda_runtime", lambda: False)
+
+    decoder = transcription.FasterWhisperDecoder("small", device="cpu")
+    with pytest.raises(transcription.TranscriptionError, match="Whisper inference failed: boom"):
+        decoder(np.zeros(1600, dtype=np.float32))

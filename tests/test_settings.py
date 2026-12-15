@@ -21,6 +21,8 @@ OPTIONAL_ENV_NAMES = (
     "DEXTER_IDLE_REPLAYS",
     "DEXTER_API_KEY",
     "SPEECH_MODEL",
+    "SPEECH_LANGUAGE",
+    "SPEECH_DEVICE",
     "LISTEN_SHORTCUT",
     "SNAPSHOT_INTERVAL_MS",
     "PAUSE_SNAPSHOT_MS",
@@ -332,7 +334,8 @@ def test_a_blank_speech_model_is_rejected(valid_env: pytest.MonkeyPatch):
 def test_an_unset_speech_model_uses_the_default(valid_env: pytest.MonkeyPatch):
     valid_env.delenv("SPEECH_MODEL")
 
-    assert Settings.load().speech_model == "mlx-community/parakeet-tdt-0.6b-v2"
+    expected = "mlx-community/parakeet-tdt-0.6b-v2" if sys.platform == "darwin" else "small"
+    assert Settings.load().speech_model == expected
 
 
 def test_pointer_timeout_is_configurable_and_positive(valid_env):
