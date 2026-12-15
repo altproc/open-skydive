@@ -541,3 +541,18 @@ def test_action_needs_a_reference_to_the_proposed_outcome():
                 {"kind": "submit", "plan": PLAN, "actions": [dict(action, plan_item_id="other")]}
             )
         )
+
+
+def test_the_prompt_adapts_shortcuts_for_linux(monkeypatch):
+    monkeypatch.setattr("open_skydive.agent.reply.sys.platform", "linux")
+    linux_prompt = load_prompt()
+
+    assert "Linux desktop" in linux_prompt
+    assert '["ctrl", "a"]' in linux_prompt
+    assert "shortcut ..." in linux_prompt
+    assert "other workspace ..." in linux_prompt
+
+    monkeypatch.setattr("open_skydive.agent.reply.sys.platform", "darwin")
+    mac_prompt = load_prompt()
+
+    assert "Mac desktop" in mac_prompt

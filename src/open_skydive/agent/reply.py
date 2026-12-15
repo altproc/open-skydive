@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 from collections.abc import Iterator, Sequence
 from importlib import resources
 from typing import Annotated, Any, Literal, Self
@@ -263,7 +264,25 @@ def reply_schema() -> dict:
 
 
 def load_prompt() -> str:
-    return resources.files("open_skydive.agent").joinpath("prompt.md").read_text("utf-8")
+    text = resources.files("open_skydive.agent").joinpath("prompt.md").read_text("utf-8")
+    if sys.platform == "linux":
+        text = text.replace(
+            "You steer a Mac desktop for the user.",
+            "You steer a Linux desktop for the user.",
+        )
+        text = text.replace(
+            'such as `["cmd", "a"]` or `["enter"]`',
+            'such as `["ctrl", "a"]` or `["enter"]` (use `ctrl` for standard app shortcuts on '
+            "Linux; `cmd` is the Super/Meta key; check `shortcut ...` and `other workspace ...` "
+            "lines in state for the user's configured desktop shortcuts and windows on other "
+            "workspaces)",
+        )
+        text = text.replace(
+            "Check the app name in the menu bar of the screenshot before `type` and `press_key`.",
+            "Check the active window in the window list and screenshot before `type` and "
+            "`press_key`.",
+        )
+    return text
 
 
 def unwrap_code_fence(text: str) -> str:
