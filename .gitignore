@@ -31,3 +31,8 @@ dist/
 
 # Task notes
 docs/tasks/
+
+# Native Hyprland Wayland helpers (built locally by build.sh)
+src/open_skydive/adapters/hyprland/dexter-hyprland-capture
+src/open_skydive/adapters/hyprland/dexter-hyprland-input
+src/open_skydive/adapters/hyprland/native/generated/
