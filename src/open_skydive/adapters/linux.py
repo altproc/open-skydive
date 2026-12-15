@@ -74,6 +74,16 @@ SHORTCUT_TO_XKB: dict[str, str] = {
     "menu": "Menu",
     **{f"f{number}": f"F{number}" for number in range(1, 21)},
 }
+MODIFIER_RELEASE_MODS: dict[str, str] = {
+    "Alt_L": "ALT",
+    "Alt_R": "ALT",
+    "Control_L": "CTRL",
+    "Control_R": "CTRL",
+    "Shift_L": "SHIFT",
+    "Shift_R": "SHIFT",
+    "Super_L": "SUPER",
+    "Super_R": "SUPER",
+}
 
 
 def name_process(name: str) -> None:
@@ -433,8 +443,14 @@ class Linux:
         assert self.ipc is not None
         toggle_cmd = build_control_exec_command(self.socket_path, "toggle")
         esc_cmd = build_control_exec_command(self.socket_path, "esc")
+        shortcut_mods = MODIFIER_RELEASE_MODS.get(shortcut_xkb, "")
         binds = [
-            ("bindrn", "", shortcut_xkb, f", {shortcut_xkb}, exec, {toggle_cmd}"),
+            (
+                "bindrn",
+                shortcut_mods,
+                shortcut_xkb,
+                f"{shortcut_mods}, {shortcut_xkb}, exec, {toggle_cmd}",
+            ),
             ("bindn", "", "Escape", f", Escape, exec, {esc_cmd}"),
         ]
         for keyword_name, mods, key, value in binds:

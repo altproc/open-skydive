@@ -79,8 +79,11 @@ def test_linux_control_socket_and_focus(qtbot, tmp_path: Path) -> None:
         linux.close()
 
     assert not sock_path.exists()
+    bindrn_calls = [call for call in ipc.keyword.call_args_list if call.args[0] == "bindrn"]
+    assert len(bindrn_calls) == 1
+    assert bindrn_calls[0].args[1].startswith("ALT, Alt_R, exec, ")
     unbind_calls = [call for call in ipc.keyword.call_args_list if call.args[0] == "unbind"]
-    assert len(unbind_calls) == 2
+    assert [call.args[1] for call in unbind_calls] == ["ALT, Alt_R", ", Escape"]
 
 
 def test_linux_restore_focus_raises_when_no_target(qtbot, tmp_path: Path) -> None:
