@@ -345,6 +345,25 @@ def test_an_ended_batch_refuses_edits_and_stream_tails(rig):
     assert rig.typed() == list("AB")
 
 
+def test_continue_streamed_starts_follow_up_batch_after_clean_completion(rig):
+    submit(rig, typing("a", "AB"))
+    done = rig.settle().last
+
+    rig.desktop.continue_streamed([typing("c", "EF")], done)
+    rig.settle()
+
+    assert rig.typed() == list("ABEF")
+
+
+def test_continue_streamed_refuses_when_previous_batch_stopped(rig):
+    submit(rig, typing("a", "AB"))
+    rig.desktop.stop_batch()
+    stopped = rig.settle().last
+
+    with pytest.raises(ActionRefused, match="ended"):
+        rig.desktop.continue_streamed([typing("c", "EF")], stopped)
+
+
 def test_every_action_kind_reaches_the_desktop_in_screen_points(rig):
     rig.thin.ends_with = PointerHow.COMPLETE
     actions = [

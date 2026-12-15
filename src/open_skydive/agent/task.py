@@ -676,7 +676,8 @@ class Task:
             if first:
                 self._desktop.submit_actions(actions, observation)
             else:
-                self._desktop.append_actions(actions, observation)
+                fn = getattr(self._desktop, "continue_streamed", self._desktop.append_actions)
+                fn(actions, observation)
 
     def _leave_batch_alone(self, observation: Observation, call: _Call) -> None:
         if observation.running:

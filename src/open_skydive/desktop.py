@@ -797,6 +797,17 @@ class Desktop:
     def append_actions(self, replies: list[DesktopAction], observation: Observation) -> None:
         self.apply_check(Edit(kind="edit", set=replies), observation)
 
+    def continue_streamed(self, replies: list[DesktopAction], observation: Observation) -> None:
+        try:
+            self.append_actions(replies, observation)
+        except ActionRefused:
+            with self.guard:
+                batch = self.batch
+            if batch is not None and batch.progress().status is BatchStatus.COMPLETE:
+                self.submit_actions(replies, observation)
+            else:
+                raise
+
     def start_batch(self, batch: Batch) -> None:
         with self.guard:
             self.batch = batch

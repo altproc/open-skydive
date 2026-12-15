@@ -1,11 +1,11 @@
 import asyncio
 import importlib.util
 import json
-from itertools import permutations
 import sys
 import threading
 import time
 from dataclasses import dataclass, replace
+from itertools import permutations
 from pathlib import Path
 from types import SimpleNamespace
 
