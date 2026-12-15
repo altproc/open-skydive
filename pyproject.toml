@@ -29,6 +29,7 @@ dependencies = [
 
 [project.scripts]
 open-skydive = "open_skydive.app:main"
+open-skydive-ctl = "open_skydive.app:ctl"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/open_skydive"]

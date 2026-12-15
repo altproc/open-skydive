@@ -1,6 +1,11 @@
+import logging
+import sys
+
 from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+
+logger = logging.getLogger(__name__)
 
 ICON_POINTS = 22
 ICON_SCALE = 2
@@ -64,7 +69,10 @@ class Tray(QObject):
 
     def show(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
-            raise RuntimeError("This system has no menu bar tray.")
+            if sys.platform == "darwin":
+                raise RuntimeError("This system has no menu bar tray.")
+            logger.warning("No system tray detected; continuing with floating panel only.")
+            return
         self._icon.show()
 
     def set_listening(self, active: bool) -> None:  # noqa: FBT001

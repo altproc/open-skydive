@@ -2,6 +2,7 @@ import QtQuick
 
 Window {
     id: root
+    title: "OpenSkydive Notifications"
 
     property var notices: []
     property var steps: []

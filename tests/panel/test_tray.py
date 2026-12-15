@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pytest
 from PySide6.QtCore import QSize
@@ -100,7 +101,10 @@ def test_showing_without_a_system_tray_fails_loud(tray, monkeypatch):
         "open_skydive.panel.tray.QSystemTrayIcon.isSystemTrayAvailable", staticmethod(lambda: False)
     )
 
-    with pytest.raises(RuntimeError, match="no menu bar tray"):
+    if sys.platform == "darwin":
+        with pytest.raises(RuntimeError, match="no menu bar tray"):
+            tray.show()
+    else:
         tray.show()
 
 

@@ -3,6 +3,7 @@ import QtQuick.Shapes
 
 Window {
     id: root
+    title: "OpenSkydive Panel"
 
     property bool running: false
     property string voice: "off"

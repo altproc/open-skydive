@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import sys
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -49,7 +50,11 @@ from dexter_client import (
     Wait,
     open_session,
 )
-from dexter_adapter_mac.desktop import resolve_key
+
+if sys.platform == "darwin":
+    from dexter_adapter_mac.desktop import resolve_key
+else:
+    from dexter_adapter_linux.keysyms import keysym_for_key as resolve_key
 from dexter_client.session import wait_ready
 from pydantic import BaseModel
 from vla_client.screen import WindowInfo
@@ -364,6 +369,8 @@ class Observation:
     confirming: ConfirmRequest | None = None
     steps: tuple[BatchStep, ...] = ()
     windows: tuple[WindowInfo, ...] = ()
+    other_workspaces: tuple[tuple[str, str], ...] = ()
+    desktop_shortcuts: tuple[tuple[str, str], ...] = ()
 
     @cached_property
     def frame(self) -> Frame:
@@ -419,6 +426,11 @@ class Observation:
             f"window {w.id}: {json.dumps(w.label,ensure_ascii=False)} at {w.rect}"
             for w in self.windows
         )
+        lines.extend(
+            f"other workspace {ws}: {json.dumps(label, ensure_ascii=False)}"
+            for ws, label in self.other_workspaces
+        )
+        lines.extend(f"shortcut {action}: {chord}" for action, chord in self.desktop_shortcuts)
         return "\n".join(lines)
 
     def batch_line(self) -> str:
@@ -677,6 +689,8 @@ class Desktop:
             confirming=self.confirm_request(session, report),
             steps=self.steps_of(report, held),
             windows=session.windows(),
+            other_workspaces=read_other_workspaces(self.adapter),
+            desktop_shortcuts=read_desktop_shortcuts(self.adapter),
         )
         if observation.results or observation.refusals or not observation.running:
             observation.capture()
@@ -883,6 +897,28 @@ ACTIONS = {
         id=r.id,
     ),
 }
+
+
+def read_other_workspaces(adapter: Any) -> tuple[tuple[str, str], ...]:
+    raw_adapter = getattr(adapter, "source", adapter)
+    ipc = getattr(raw_adapter, "ipc", None)
+    if ipc is None or not hasattr(ipc, "other_workspace_windows"):
+        return ()
+    try:
+        return ipc.other_workspace_windows()
+    except OSError:
+        return ()
+
+
+def read_desktop_shortcuts(adapter: Any) -> tuple[tuple[str, str], ...]:
+    raw_adapter = getattr(adapter, "source", adapter)
+    ipc = getattr(raw_adapter, "ipc", None)
+    if ipc is None or not hasattr(ipc, "desktop_shortcuts"):
+        return ()
+    try:
+        return ipc.desktop_shortcuts()
+    except OSError:
+        return ()
 
 
 def known_keys(keys: list[str]) -> list[str]:

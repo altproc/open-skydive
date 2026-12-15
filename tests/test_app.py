@@ -22,7 +22,7 @@ from vla_client.session import PointerHow
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import open_skydive.app as app_module
-from open_skydive.adapters.mac import InputMonitoringMissing
+from open_skydive.adapters import InputMonitoringMissing
 from open_skydive.agent.conversation import Conversation
 from open_skydive.agent.model import Model, Verdict
 from open_skydive.agent.reply import load_prompt, reply_schema
@@ -428,7 +428,7 @@ def test_start_shows_the_model_and_where_data_goes_before_any_task(rig):
     assert kind == "set_model"
     assert "demo-model" in text
     assert "https://models.example.com/v1" in text
-    assert "Audio stays on this Mac" in text
+    assert "Audio stays on this" in text
     assert rig.panel.calls[1:] == ["mac.place", "show", "mac.start"]
     assert rig.mac.shortcut == "alt_r"
     assert rig.tasks == []
@@ -591,7 +591,12 @@ def test_the_tray_settings_item_opens_the_env_file_in_the_default_text_editor(ri
 
     rig.tray.settings_requested.emit()
 
-    assert calls == [["open", "-t", str(Path(".env").resolve())]]
+    expected = (
+        ["open", "-t", str(Path(".env").resolve())]
+        if sys.platform == "darwin"
+        else ["xdg-open", str(Path(".env").resolve())]
+    )
+    assert calls == [expected]
 
 
 def test_a_settings_file_that_does_not_open_shows_a_notice(rig, monkeypatch):
@@ -2068,9 +2073,14 @@ def test_startup_asks_for_every_permission_and_names_all_missing_ones(rig):
 
     assert rig.mac.permission_requests == 1
     assert rig.microphone.permission_requests == 1
+    where = (
+        "System Settings, Privacy and Security"
+        if sys.platform == "darwin"
+        else "your desktop permissions settings"
+    )
     assert rig.panel.notices[0] == (
         "OpenSkydive needs Screen Recording, Accessibility, Input Monitoring and Microphone. "
-        "Allow them in System Settings, Privacy and Security, then start OpenSkydive again."
+        f"Allow them in {where}, then start OpenSkydive again."
     )
     assert "mac.start" not in rig.panel.calls
     assert rig.tasks == []

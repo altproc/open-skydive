@@ -2,6 +2,7 @@ import QtQuick
 
 Window {
     id: root
+    title: "OpenSkydive Caption"
 
     property string text: ""
     property bool shown: false

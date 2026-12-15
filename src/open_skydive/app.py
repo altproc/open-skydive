@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import signal
 import subprocess
 import sys
 import threading
@@ -12,14 +13,15 @@ from pathlib import Path
 
 import click
 from dexter_client import PermissionMissing, ServerAddress
-from PySide6.QtCore import Property, QCoreApplication, QObject, QSettings, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QObject, QSettings, QTimer, Signal, Slot
 from PySide6.QtWidgets import QApplication
 
-from open_skydive.adapters.mac import (
+from open_skydive.adapters import (
     FocusError,
     InputMonitoringMissing,
-    Mac,
+    PlatformIntegration,
     name_process,
+    send_control,
 )
 from open_skydive.agent.conversation import Conversation, Instruction
 from open_skydive.agent.event import TaskEvent
@@ -55,15 +57,20 @@ STOP_NOTE = (
 )
 SHUTDOWN_WAIT_S = 10.0
 FOCUS_CALL_WAIT_S = 5.0
+SIGINT_POLL_MS = 200
 MICROPHONE_SOUND = SoundFormat(SAMPLE_RATE, SAMPLE_BYTES)
 
 
 class PermissionsNeeded(Exception):
     def __init__(self, names: list[str]) -> None:
         listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        where = (
+            "System Settings, Privacy and Security"
+            if sys.platform == "darwin"
+            else "your desktop permissions settings"
+        )
         super().__init__(
-            f"OpenSkydive needs {listed}. Allow them in System Settings, Privacy and Security, "
-            "then start OpenSkydive again."
+            f"OpenSkydive needs {listed}. Allow them in {where}, then start OpenSkydive again."
         )
 
 
@@ -103,7 +110,7 @@ class App(QObject):
         self,
         settings: Settings,
         panel: Panel,
-        mac: Mac,
+        mac: PlatformIntegration,
         microphone: Microphone,
         transcriber: Transcriber,
         make_task: Callable[[TaskRecord], Task],
@@ -170,7 +177,7 @@ class App(QObject):
             f"Model {self._settings.openai_model} at {self._settings.openai_base_url}. "
             "Instructions and screenshots go to that endpoint. "
             "Early planning while you speak adds requests to it. "
-            "Audio stays on this Mac. "
+            "Audio stays on this machine. "
             f"Dexter gets screen images and pointer instructions from {self._settings.dexter_server_url}."
         )
         self._mac.place(self._panel.input_window, self._panel.notices_window)
@@ -223,8 +230,9 @@ class App(QObject):
     @Slot()
     def _open_settings_file(self) -> None:
         path = Path(str(Settings.model_config["env_file"])).resolve()
+        command = ["open", "-t", str(path)] if sys.platform == "darwin" else ["xdg-open", str(path)]
         try:
-            subprocess.run(["open", "-t", str(path)], check=True, capture_output=True, text=True)
+            subprocess.run(command, check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as error:
             self._panel.notify(f"The settings file did not open: {error.stderr.strip()}")
 
@@ -748,7 +756,7 @@ def main() -> None:
 
     name_process(APP_NAME)
     qt = QApplication(sys.argv)
-    mac = Mac()
+    mac = PlatformIntegration()
     address = ServerAddress(
         settings.dexter_server_url,
         None if settings.dexter_api_key is None else settings.dexter_api_key.get_secret_value(),
@@ -798,7 +806,23 @@ def main() -> None:
     )
     app.start()
     qt.aboutToQuit.connect(app.quit)
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+    sig_pump = QTimer()
+    sig_pump.start(SIGINT_POLL_MS)
+    sig_pump.timeout.connect(lambda: None)
     exit_code = qt.exec()
+    sig_pump.stop()
     panel.close()
     instance.close()
     sys.exit(exit_code)
+
+
+@click.command()
+@click.argument("command", type=click.Choice(["toggle", "stop", "esc"]))
+def ctl(command: str) -> None:
+    if send_control is None:
+        raise click.ClickException("open-skydive-ctl is only supported on Linux.")
+    try:
+        send_control(command)
+    except OSError as error:
+        raise click.ClickException(f"Could not reach OpenSkydive: {error}") from error
